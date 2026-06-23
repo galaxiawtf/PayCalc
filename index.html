@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayCalc By Eli</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --bg: #09090b;
+            --surface: rgba(18, 18, 20, 0.7);
+            --border: #27272a;
+            --primary: #10b981; /* Emerald/Neon Green */
+            --primary-glow: rgba(16, 185, 129, 0.4);
+            --text: #f4f4f5;
+            --text-dim: #a1a1aa;
+            --text-muted: #52525b;
+            --cursor-x: 50vw;
+            --cursor-y: 50vh;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            overflow-x: hidden;
+        }
+
+        /* Tile Grid Background */
+        #grid-bg {
+            position: fixed; top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            z-index: -1;
+            overflow: hidden;
+            background: var(--bg); /* ensure background is dark */
+        }
+        .tile {
+            position: absolute;
+            width: 40px; height: 40px;
+            border-right: 1px solid var(--border);
+            border-bottom: 1px solid var(--border);
+            transition: background-color 1.5s ease-out, box-shadow 1.5s ease-out;
+        }
+        .tile.lit {
+            background-color: var(--primary-glow);
+            box-shadow: 0 0 10px var(--primary);
+            transition: none;
+        }
+
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        .container {
+            width: 100%; max-width: 1200px;
+            padding: 32px 24px;
+            display: grid; grid-template-columns: 1fr 1.2fr; gap: 32px;
+            position: relative; z-index: 10;
+        }
+
+        @media (max-width: 968px) {
+            .container { grid-template-columns: 1fr; }
+        }
+
+        /* Title Glitch / Animation */
+        h1 {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 2.5rem; font-weight: 800;
+            color: var(--primary); text-transform: uppercase;
+            letter-spacing: -1px; margin-bottom: 24px;
+            display: inline-block; position: relative;
+        }
+        h1::after {
+            content: ''; position: absolute;
+            bottom: -4px; left: 0;
+            width: 40px; height: 4px;
+            background: var(--primary);
+            transition: width 0.3s ease;
+        }
+        h1:hover::after { width: 100%; box-shadow: 0 0 10px var(--primary); }
+
+        /* Floating Interactive Panels */
+        .panel {
+            background: var(--surface);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border);
+            padding: 24px; position: relative;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), border-color 0.3s, box-shadow 0.3s;
+        }
+        .panel:hover {
+            transform: translateY(-4px);
+            border-color: rgba(16, 185, 129, 0.3);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .panel::before {
+            content: ''; position: absolute;
+            top: 0; left: 0; width: 4px; height: 100%;
+            background: var(--border); transition: background 0.3s, box-shadow 0.3s;
+        }
+        .panel:hover::before {
+            background: var(--primary);
+            box-shadow: 0 0 10px var(--primary);
+        }
+
+        h2 { font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 2px; margin-bottom: 16px; }
+
+        /* Forms */
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+        .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+        
+        .field label { display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--text-dim); margin-bottom: 6px; text-transform: uppercase; transition: color 0.2s; }
+        .field:focus-within label { color: var(--primary); }
+        
+        input, select, textarea {
+            width: 100%; padding: 10px 14px;
+            background: rgba(0,0,0,0.5); border: 1px solid var(--border);
+            color: var(--primary); font-family: 'JetBrains Mono', monospace;
+            font-size: 0.9rem; transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        input:focus, select:focus, textarea:focus {
+            outline: none; border-color: var(--primary);
+            background: rgba(16, 185, 129, 0.05);
+            box-shadow: 0 0 15px var(--primary-glow);
+            transform: scale(1.02);
+        }
+        textarea { resize: vertical; min-height: 80px; }
+
+        /* Animated Custom Checkbox */
+        .checkbox-wrapper { display: flex; align-items: center; gap: 12px; height: 100%; padding-top: 20px; cursor: pointer; }
+        .checkbox-wrapper input[type="checkbox"] { display: none; }
+        .custom-check {
+            width: 22px; height: 22px;
+            border: 2px solid var(--border); border-radius: 4px;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            background: rgba(0,0,0,0.5);
+            position: relative;
+        }
+        .custom-check::after {
+            content: '✓'; font-family: sans-serif; font-size: 14px; color: #000;
+            opacity: 0; transform: scale(0); transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            font-weight: bold;
+        }
+        .checkbox-wrapper input:checked + .custom-check {
+            background: var(--primary); border-color: var(--primary);
+            box-shadow: 0 0 12px var(--primary-glow); transform: scale(1.1) rotate(5deg);
+        }
+        .checkbox-wrapper input:checked + .custom-check::after { opacity: 1; transform: scale(1); }
+        .checkbox-wrapper:hover .custom-check { border-color: var(--primary); }
+        .checkbox-wrapper label { margin: 0; font-size: 0.85rem; color: var(--text); cursor: pointer; transition: color 0.2s; }
+        .checkbox-wrapper:hover label { color: var(--primary); }
+
+        /* Animated Buttons */
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center;
+            padding: 12px 20px; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+            font-weight: 600; text-transform: uppercase; letter-spacing: 1px;
+            cursor: pointer; transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            border: none; position: relative; overflow: hidden;
+        }
+        .btn::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            width: 5px; height: 5px; background: rgba(255,255,255,0.5);
+            opacity: 0; border-radius: 100%; transform: scale(1) translate(-50%, -50%); transform-origin: 50% 50%;
+        }
+        @keyframes ripple {
+            0% { transform: scale(0) translate(-50%, -50%); opacity: 0.5; }
+            100% { transform: scale(20) translate(-50%, -50%); opacity: 0; }
+        }
+        .btn.clicked::after { animation: ripple 0.6s ease-out; }
+
+        .btn-primary { background: var(--primary); color: var(--bg); box-shadow: 4px 4px 0 rgba(16, 185, 129, 0.2); }
+        .btn-primary:hover { transform: translate(2px, 2px); box-shadow: 2px 2px 0 rgba(16, 185, 129, 0.4); }
+        .btn-primary:active { transform: translate(4px, 4px) scale(0.96); box-shadow: none; }
+        
+        .btn-outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+        .btn-outline:hover { background: var(--primary-glow); transform: translateY(-2px); }
+        .btn-outline:active { transform: scale(0.96); }
+
+        /* Chips */
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+        .chip {
+            padding: 6px 12px; background: rgba(0,0,0,0.5); border: 1px solid var(--border);
+            font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--text-dim);
+            cursor: pointer; transition: all 0.2s; text-transform: uppercase;
+        }
+        .chip:hover { border-color: var(--primary); color: var(--primary); transform: translateY(-2px); box-shadow: 0 4px 10px rgba(16, 185, 129, 0.1); }
+
+        .output-box {
+            margin-top: 16px; padding: 12px; background: var(--primary-glow);
+            border-left: 2px solid var(--primary); font-family: 'JetBrains Mono', monospace;
+            font-size: 0.8rem; color: var(--text); display: none;
+            animation: slideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
+
+        /* Minimalist Payslip Design */
+        .ps-wrapper { position: sticky; top: 32px; }
+        .ps-card {
+            background: var(--bg); border: 1px solid var(--border); color: var(--text);
+            font-family: 'Outfit', sans-serif; transition: box-shadow 0.3s;
+        }
+        .ps-card:hover { box-shadow: 0 0 30px rgba(16, 185, 129, 0.05); }
+        
+        .ps-header { padding: 24px; border-bottom: 1px solid var(--border); text-align: center; position: relative; overflow: hidden; }
+        .ps-header::before { content: ''; position: absolute; top:0; left:0; width:100%; height:2px; background: linear-gradient(90deg, transparent, var(--primary), transparent); animation: scanline 2s linear infinite; }
+        @keyframes scanline { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+        
+        .ps-header h3 { font-family: 'JetBrains Mono', monospace; font-size: 1.2rem; color: var(--primary); text-transform: uppercase; letter-spacing: 2px; }
+        .ps-header p { font-size: 0.75rem; color: var(--text-dim); margin-top: 4px; text-transform: uppercase; letter-spacing: 1px; }
+        
+        .ps-info { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--border); }
+        .ps-info-cell { padding: 16px 24px; border-right: 1px solid var(--border); transition: background 0.2s; }
+        .ps-info-cell:hover { background: rgba(16, 185, 129, 0.03); }
+        .ps-info-cell:nth-child(even) { border-right: none; }
+        .ps-info-cell:nth-child(n+3) { border-top: 1px solid var(--border); }
+        .ps-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+        .ps-val { font-size: 0.9rem; font-weight: 600; margin-top: 4px; }
+
+        .ps-tables { display: grid; grid-template-columns: 1fr 1fr; }
+        .ps-col { padding: 24px; border-right: 1px solid var(--border); }
+        .ps-col:last-child { border-right: none; }
+        .ps-col-title { font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 16px; }
+        
+        table { width: 100%; border-collapse: collapse; }
+        td { padding: 8px 0; font-size: 0.85rem; border-bottom: 1px dashed var(--border); transition: color 0.2s; }
+        tr:hover td { color: var(--primary); }
+        td:last-child { text-align: right; font-family: 'JetBrains Mono', monospace; color: var(--primary); }
+        tr:last-child td { border-bottom: none; }
+        .row-tot td { font-weight: 600; border-top: 1px solid var(--text-muted); border-bottom: none; padding-top: 12px; margin-top: 4px; color: var(--text) !important; }
+
+        .ps-net { padding: 24px; text-align: center; border-top: 1px solid var(--border); background: rgba(16, 185, 129, 0.05); }
+        .ps-net-lbl { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 2px; }
+        .ps-net-val { font-family: 'JetBrains Mono', monospace; font-size: 2.5rem; font-weight: 800; color: var(--primary); margin: 8px 0; transition: transform 0.3s; }
+        .ps-net-val:hover { transform: scale(1.05); text-shadow: 0 0 20px var(--primary-glow); }
+        .ps-net-words { font-size: 0.75rem; font-style: italic; color: var(--text-dim); }
+
+        .actions { display: flex; gap: 12px; margin-top: 24px; justify-content: flex-end; }
+
+        @media print {
+            body { background: #fff; color: #000; background-image: none; }
+            .container { display: block; padding: 0; max-width: 100%; }
+            .left-panel, .actions, h1 { display: none !important; }
+            .ps-wrapper { position: static; }
+            .ps-card { border: 1px solid #000; background: #fff; box-shadow: none; }
+            .ps-header h3, td:last-child, .ps-net-val { color: #000; text-shadow: none; }
+            .ps-header, .ps-info, .ps-info-cell, .ps-col, .ps-net, td { border-color: #000; }
+            .ps-lbl, .ps-col-title, .ps-net-lbl, .ps-text-dim, .ps-net-words { color: #555; }
+            .ps-net { background: #f9f9f9; border-top: 2px solid #000; }
+            .row-tot td { border-top: 2px solid #000; color: #000 !important; }
+            .ps-header::before { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div id="grid-bg"></div>
+    <div class="container">
+        <!-- Left Panel -->
+        <div class="left-panel">
+            <h1>PayCalc By Eli</h1>
+
+            <div class="panel" style="margin-bottom: 24px;">
+                <h2>Auto-Parse Console</h2>
+                <div class="chips">
+                    <span class="chip" onclick="fill('I earn 30k a month, worked 22 days')">30k Monthly</span>
+                    <span class="chip" onclick="fill('15 days work, 600 per day, with 5% tax')">Daily + Tax</span>
+                    <span class="chip" onclick="fill('Annual 480k, 22 days, OT 1.5x for 4 hrs, loan 2500, with GSIS')">Full Scenario</span>
+                </div>
+                <textarea id="nl" class="mono" placeholder="> Describe the salary scenario... (e.g. 'I worked 15 days at 500 per day, took a 1000 loan')"></textarea>
+                <div style="display:flex; justify-content:flex-end; margin-top: 12px;">
+                    <button class="btn btn-primary interactive-btn" onclick="parseNL()">EXECUTE_PARSE</button>
+                </div>
+                <div id="parseInfo" class="output-box"></div>
+            </div>
+
+            <div class="panel">
+                <h2>Manual Override</h2>
+                <div class="grid-2">
+                    <div class="field"><label>Employee Name</label><input id="empName" value="Juan Dela Cruz"></div>
+                    <div class="field"><label>ID / Designation</label><input id="empId" value="EMP-001 | Staff"></div>
+                </div>
+                <div class="grid-2">
+                    <div class="field"><label>Daily Rate (₱)</label><input type="number" id="dailyRate" step="0.01" value="550"></div>
+                    <div class="field"><label>Days Worked</label><input type="number" id="daysWorked" value="22"></div>
+                </div>
+                <div class="grid-2">
+                    <div class="field"><label>OT Multiplier</label><input type="number" id="otRate" step="0.01" placeholder="1.25" value="0"></div>
+                    <div class="field"><label>OT Hours</label><input type="number" id="otHours" step="0.01" value="0"></div>
+                </div>
+                <div class="grid-3">
+                    <div class="field"><label>Tax (%)</label><input type="number" id="taxRate" step="0.01" value="0"></div>
+                    <div class="field"><label>Loan (₱)</label><input type="number" id="loanAmt" step="0.01" value="0"></div>
+                    <div class="field">
+                        <label class="checkbox-wrapper">
+                            <input type="checkbox" id="incGSIS">
+                            <div class="custom-check"></div>
+                            <span class="mono">GSIS (9%)</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Panel (Payslip output) -->
+        <div class="right-panel">
+            <div class="ps-wrapper">
+                <div class="ps-card" id="payslip">
+                    <div class="ps-header">
+                        <h3 id="psCompany">PayCalc Systems</h3>
+                        <p>Earnings & Deductions Statement</p>
+                    </div>
+                    
+                    <div class="ps-info">
+                        <div class="ps-info-cell"><div class="ps-lbl">Employee</div><div class="ps-val" id="psName">Juan Dela Cruz</div></div>
+                        <div class="ps-info-cell"><div class="ps-lbl">ID / Role</div><div class="ps-val" id="psId">EMP-001 | Staff</div></div>
+                        <div class="ps-info-cell"><div class="ps-lbl">Pay Period</div><div class="ps-val" id="psPeriod">1st-15th</div></div>
+                        <div class="ps-info-cell"><div class="ps-lbl">Date Issued</div><div class="ps-val" id="psDate">-</div></div>
+                    </div>
+
+                    <div class="ps-tables">
+                        <div class="ps-col">
+                            <div class="ps-col-title">Earnings</div>
+                            <table><tbody id="earnBody"></tbody></table>
+                        </div>
+                        <div class="ps-col">
+                            <div class="ps-col-title">Deductions</div>
+                            <table><tbody id="dedBody"></tbody></table>
+                        </div>
+                    </div>
+
+                    <div class="ps-net">
+                        <div class="ps-net-lbl">Net Take-Home Pay</div>
+                        <div class="ps-net-val" id="psNet">₱0.00</div>
+                        <div class="ps-net-words" id="psWords">Zero Pesos Only</div>
+                    </div>
+                </div>
+
+                <div class="actions">
+                    <button class="btn btn-outline interactive-btn" onclick="showSteps()">[VIEW_STEPS]</button>
+                    <button class="btn btn-outline interactive-btn" onclick="exportExcel()">Export .XLSX</button>
+                    <button class="btn btn-primary interactive-btn" onclick="window.print()">Print PDF</button>
+                </div>
+                <div id="stepsBox" class="output-box" style="margin-top: 24px; white-space: pre-wrap; font-size: 0.75rem; line-height: 1.5;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Interactive Grid Tiles Background ---
+        const gridBg = document.getElementById('grid-bg');
+        let tiles = [];
+        let cols = 0;
+        
+        function createGrid() {
+            gridBg.innerHTML = '';
+            cols = Math.floor(window.innerWidth / 40) + 1;
+            const rows = Math.floor(window.innerHeight / 40) + 1;
+            tiles = [];
+            
+            const fragment = document.createDocumentFragment();
+            for(let r=0; r<rows; r++) {
+                for(let c=0; c<cols; c++) {
+                    const tile = document.createElement('div');
+                    tile.className = 'tile';
+                    tile.style.left = (c * 40) + 'px';
+                    tile.style.top = (r * 40) + 'px';
+                    tiles.push(tile);
+                    fragment.appendChild(tile);
+                }
+            }
+            gridBg.appendChild(fragment);
+        }
+        
+        window.addEventListener('resize', () => {
+            clearTimeout(window.gridTimeout);
+            window.gridTimeout = setTimeout(createGrid, 200);
+        });
+        createGrid();
+
+        document.addEventListener('mousemove', (e) => {
+            if(!tiles.length) return;
+            const col = Math.floor(e.clientX / 40);
+            const row = Math.floor(e.clientY / 40);
+            const index = row * cols + col;
+            
+            if(tiles[index]) {
+                const t = tiles[index];
+                t.classList.add('lit');
+                // Remove the class quickly so the CSS transition (1.5s) handles the smooth fade out
+                setTimeout(() => t.classList.remove('lit'), 100); 
+            }
+        });
+
+        // --- Button Ripple Animation ---
+        document.querySelectorAll('.interactive-btn').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                this.classList.remove('clicked');
+                void this.offsetWidth; // trigger reflow
+                this.classList.add('clicked');
+            });
+        });
+
+        // Setup dates
+        const d = new Date();
+        document.getElementById('psDate').textContent = d.toLocaleDateString();
+        document.getElementById('psPeriod').textContent = `1 - ${new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()} ${d.toLocaleString('default', { month: 'short', year: 'numeric' })}`;
+
+        // --- Super Smart NL Parser ---
+        function parseNL() {
+            let raw = document.getElementById('nl').value;
+            if(!raw) return;
+            
+            // Normalize spaces and convert to lower
+            let lo = raw.toLowerCase().replace(/\s+/g, ' ');
+
+            // Handle "k" formatting (e.g. 30k -> 30000, 1.5k -> 1500)
+            lo = lo.replace(/([\d.]+)\s*k\b/g, (m, p1) => parseFloat(p1) * 1000);
+
+            // Extract all numbers
+            const nums = (lo.match(/[\d.]+/g) || []).map(n => parseFloat(n));
+            if(nums.length === 0) return;
+
+            let dr = 0;
+            let days = 22; // default
+            let otR = 0, otH = 0, loan = 0, taxRate = 0;
+
+            // 1. Find Days (e.g. "15 days", "worked 12 d")
+            const dm = lo.match(/([\d.]+)\s*(?:days?|d\b)/i);
+            if (dm) days = parseFloat(dm[1]);
+
+            // 2. Find Salary Context
+            // Find largest number as candidate for salary if not explicitly daily
+            let maxNum = Math.max(...nums.filter(n => n !== days && n > 20)); 
+            if (maxNum < 0) maxNum = nums[0]; // fallback
+            
+            const isAnnual = /annual|yearly|per year/.test(lo);
+            const isMonthly = /month/.test(lo);
+            const isDaily = /daily|per day|\/day|a day/.test(lo);
+            const isHourly = /hour/.test(lo) && !/ot|overtime/.test(lo); // hourly rate, not OT hours
+
+            // If context matches specifically near a number
+            const explicitRateMatch = lo.match(/(?:rate|earn|salary)(?:is|of| )?\s*(?:is|of|:)?\s*([\d.]+)/i);
+            let targetSalary = explicitRateMatch ? parseFloat(explicitRateMatch[1]) : maxNum;
+
+            if (isAnnual) dr = (targetSalary / 12) / days;
+            else if (isMonthly) dr = targetSalary / days;
+            else if (isDaily) dr = targetSalary;
+            else if (isHourly) dr = targetSalary * 8;
+            else {
+                // Infer from magnitude
+                if (targetSalary > 100000) dr = (targetSalary / 12) / days; // Annual
+                else if (targetSalary > 5000) dr = targetSalary / days; // Monthly
+                else dr = targetSalary; // Daily
+            }
+
+            // 3. Find OT
+            const otRM = lo.match(/(?:ot|overtime).*?(?:rate|at)\s*([\d.]+)/i) || 
+                         lo.match(/([\d.]+)\s*x\s*(?:ot|overtime)/i) || 
+                         lo.match(/(?:ot|overtime)\s*([\d.]+)x/i) ||
+                         lo.match(/([\d.]+)\s*rate/i);
+            if (otRM) otR = parseFloat(otRM[1]);
+            
+            const otHM = lo.match(/(?:ot|overtime).*?(?:for)?\s*([\d.]+)\s*h/i) || 
+                         lo.match(/([\d.]+)\s*h(?:ours?)?\s*(?:of)?\s*(?:ot|overtime)/i) ||
+                         lo.match(/([\d.]+)\s*(?:ot|overtime)\s*h/i);
+            if (otHM) otH = parseFloat(otHM[1]);
+
+            // 4. Find Deductions (Loan / Tax)
+            const lm = lo.match(/loan(?: of| for)?\s*([\d.]+)/i) || lo.match(/(?:deduct|minus).*?([\d.]+).*?loan/i);
+            if (lm) loan = parseFloat(lm[1]);
+
+            const tm = lo.match(/([\d.]+)\s*%\s*tax/i) || lo.match(/tax.*?(?:of|is|at)\s*([\d.]+)%/i);
+            if (tm) taxRate = parseFloat(tm[1]);
+
+            // Fill UI
+            v('dailyRate', isNaN(dr) ? 0 : dr.toFixed(2));
+            v('daysWorked', isNaN(days) ? 0 : days);
+            v('otRate', isNaN(otR) ? 0 : otR);
+            v('otHours', isNaN(otH) ? 0 : otH);
+            v('loanAmt', isNaN(loan) ? 0 : loan);
+            v('taxRate', isNaN(taxRate) ? 0 : taxRate);
+            ck('incGSIS', /gsis/i.test(lo));
+
+            // Show feedback
+            const pi = document.getElementById('parseInfo');
+            pi.innerHTML = `> ANALYSIS COMPLETE: <br>> RATE_SET: ₱${dr.toFixed(2)} [${days}D] <br>> ${otR ? 'OT: ' + otR + 'X / ' + otH + 'H' : 'OT: INACTIVE'} <br>> TAX: ${taxRate}% | LOAN: ₱${loan}`;
+            pi.style.display = 'block';
+            
+            // Retrigger animation
+            pi.style.animation = 'none';
+            void pi.offsetWidth;
+            pi.style.animation = 'slideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+            
+            calc();
+        }
+
+        // --- Logic (Deductions based on Base Pay) ---
+        let stepsLog = "";
+        function showSteps() {
+            const sb = document.getElementById('stepsBox');
+            if (sb.style.display === 'block') {
+                sb.style.display = 'none';
+                return;
+            }
+            sb.innerHTML = stepsLog;
+            sb.style.display = 'block';
+            sb.style.animation = 'none';
+            void sb.offsetWidth;
+            sb.style.animation = 'slideIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+        }
+
+        function calc() {
+            const dr = g('dailyRate'), dw = g('daysWorked');
+            const otR = g('otRate'), otH = g('otHours');
+            const tax = g('taxRate'), loan = g('loanAmt'), gsis = document.getElementById('incGSIS').checked;
+
+            const bp = dr * dw;
+            const otP = (dr / 8) * otR * otH;
+            const gross = bp + otP;
+
+            const sss = bp * 0.05;
+            const phil = bp * 0.025;
+            const pagi = bp * 0.02;
+            const gsisD = gsis ? bp * 0.09 : 0;
+            const taxD = bp * (tax / 100);
+            
+            const totDed = sss + phil + pagi + gsisD + taxD + loan;
+            const net = gross - totDed;
+
+            // Generate Steps Log
+            stepsLog = `> INITIALIZING CALCULATION...\n`;
+            stepsLog += `> DAILY RATE: ₱${fmt(dr)} | DAYS WORKED: ${dw}\n`;
+            stepsLog += `> BASE PAY = ₱${fmt(dr)} * ${dw} = ₱${fmt(bp)}\n`;
+            if (otH > 0) {
+                const hourly = dr / 8;
+                stepsLog += `> HOURLY RATE = ₱${fmt(dr)} / 8 = ₱${fmt(hourly)}\n`;
+                stepsLog += `> OT PAY = ₱${fmt(hourly)} * ${otR}x * ${otH}hrs = ₱${fmt(otP)}\n`;
+            }
+            stepsLog += `> GROSS INCOME = ₱${fmt(bp)} + ₱${fmt(otP)} = ₱${fmt(gross)}\n\n`;
+            
+            stepsLog += `> CALCULATING DEDUCTIONS (Based on Base Pay ₱${fmt(bp)})\n`;
+            stepsLog += `> SSS (5%) = ₱${fmt(sss)}\n`;
+            stepsLog += `> PhilHealth (2.5%) = ₱${fmt(phil)}\n`;
+            stepsLog += `> Pag-IBIG (2%) = ₱${fmt(pagi)}\n`;
+            if (gsis) stepsLog += `> GSIS (9%) = ₱${fmt(gsisD)}\n`;
+            if (taxD > 0) stepsLog += `> TAX (${tax}%) = ₱${fmt(taxD)}\n`;
+            if (loan > 0) stepsLog += `> LOAN = ₱${fmt(loan)}\n`;
+            
+            stepsLog += `> TOTAL DEDUCTIONS = ₱${fmt(totDed)}\n\n`;
+            stepsLog += `> NET TAKE-HOME PAY = ₱${fmt(gross)} - ₱${fmt(totDed)} = ₱${fmt(net)}\n`;
+            stepsLog += `> CALCULATION COMPLETE.`;
+
+            // UI Paint
+            let eH = erow('Basic Salary', fmt(bp));
+            if(otP > 0) eH += erow(`Overtime (${otR}x)`, fmt(otP));
+            eH += erow('Gross Income', fmt(gross), 'row-tot');
+            document.getElementById('earnBody').innerHTML = eH;
+
+            let dH = erow('SSS (5%)', fmt(sss));
+            dH += erow('PhilHealth', fmt(phil));
+            dH += erow('Pag-IBIG (2%)', fmt(pagi));
+            if(gsis) dH += erow('GSIS (9%)', fmt(gsisD));
+            if(taxD > 0) dH += erow(`Tax (${tax}%)`, fmt(taxD));
+            if(loan > 0) dH += erow('Loan', fmt(loan));
+            dH += erow('Total Deducs', fmt(totDed), 'row-tot');
+            document.getElementById('dedBody').innerHTML = dH;
+
+            // Animate Net value change if different
+            const netEl = document.getElementById('psNet');
+            const newNetStr = '₱' + fmt(net);
+            if (netEl.textContent !== newNetStr) {
+                netEl.style.transform = 'scale(1.1)';
+                netEl.style.color = '#fff';
+                setTimeout(() => {
+                    netEl.style.transform = 'scale(1)';
+                    netEl.style.color = 'var(--primary)';
+                }, 200);
+            }
+            netEl.textContent = newNetStr;
+            
+            document.getElementById('psWords').textContent = toWords(net);
+            document.getElementById('psName').textContent = document.getElementById('empName').value;
+            document.getElementById('psId').textContent = document.getElementById('empId').value;
+        }
+
+        // Excel Export via SheetJS
+        function exportExcel() {
+            const data = [
+                ["PayCalc By Eli - Payslip"],
+                ["Employee", document.getElementById('psName').textContent],
+                ["ID / Role", document.getElementById('psId').textContent],
+                ["Period", document.getElementById('psPeriod').textContent],
+                ["Date", document.getElementById('psDate').textContent],
+                [],
+                ["EARNINGS", "AMOUNT (PHP)"]
+            ];
+
+            document.querySelectorAll('#earnBody tr').forEach(tr => {
+                data.push([tr.cells[0].innerText, parseFloat(tr.cells[1].innerText.replace(/,/g, ''))]);
+            });
+
+            data.push([]);
+            data.push(["DEDUCTIONS", "AMOUNT (PHP)"]);
+
+            document.querySelectorAll('#dedBody tr').forEach(tr => {
+                data.push([tr.cells[0].innerText, parseFloat(tr.cells[1].innerText.replace(/,/g, ''))]);
+            });
+
+            data.push([]);
+            data.push(["NET TAKE-HOME PAY", parseFloat(document.getElementById('psNet').innerText.replace(/[₱,]/g, ''))]);
+
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            ws['!cols'] = [{wch: 25}, {wch: 15}];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Payslip");
+            XLSX.writeFile(wb, `${document.getElementById('psName').textContent.replace(/\s+/g, '_')}_Payslip.xlsx`);
+        }
+
+        // Helpers
+        function g(id){ return parseFloat(document.getElementById(id).value)||0; }
+        function v(id,val){ document.getElementById(id).value=val; }
+        function ck(id,b){ document.getElementById(id).checked=b; }
+        function fmt(n){ return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+        function erow(l,v,c){ return `<tr class="${c||''}"><td>${l}</td><td class="mono">${v}</td></tr>`; }
+        function fill(t){ document.getElementById('nl').value=t; parseNL(); }
+        function toWords(n) {
+            if (n===0) return 'Zero Pesos Only';
+            const ones=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
+            const tens=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+            const group=(n)=>{if(n===0)return'';if(n<20)return ones[n];if(n<100)return tens[Math.floor(n/10)]+(n%10?'-'+ones[n%10]:'');return ones[Math.floor(n/100)]+' Hundred'+(n%100?' and '+group(n%100):'');};
+            const intN=Math.floor(n), dec=Math.round((n-intN)*100);
+            let w='';
+            if(intN>=1000000){w+=group(Math.floor(intN/1000000))+' Million ';n=intN%1000000;} else n=intN;
+            if(n>=1000){w+=group(Math.floor(n/1000))+' Thousand ';n%=1000;}
+            w+=group(n); w='₱'+w.trim()+' Pesos';
+            if(dec>0) w+=' and '+group(dec)+'/100'; else w+=' Only';
+            return w;
+        }
+
+        // Event Listeners
+        document.querySelectorAll('input').forEach(el=>el.addEventListener('input', calc));
+        document.getElementById('incGSIS').addEventListener('change', function() {
+            // Trigger checkbox animation by toggling state handled via CSS
+            calc();
+        });
+        
+        let dt; 
+        document.getElementById('nl').addEventListener('input', function(){
+            clearTimeout(dt);
+            dt=setTimeout(()=>parseNL(), 800);
+        });
+        
+        // Initial setup
+        calc();
+    </script>
+</body>
+</html>
